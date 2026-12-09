@@ -47,3 +47,7 @@ go.sum text eol=lf
 # Lua sources. StyLua (stylua.toml) writes LF, so a CRLF working tree would fail
 # `stylua --check`.
 *.lua text eol=lf
+
+# Read by both scripts/bench/bench.sh and scripts/bench/bench.ps1. A CR would
+# become part of a pinned version or checksum.
+scripts/bench/versions.env text eol=lf
