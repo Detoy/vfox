@@ -133,122 +133,130 @@ $Python = (Get-Command python3 -ErrorAction SilentlyContinue) ?? (Get-Command py
 if (-not $Python) { throw 'python3 or python is required for the local stub archive server and report.py' }
 $Http = Start-Process -FilePath $Python.Source -ArgumentList @('-m', 'http.server', "$Port", '--bind', '127.0.0.1', '--directory', $Archives) -PassThru
 
-try {
-    $Tools = @('vfox-pr')
-    if ($VfoxMain) { $Tools += 'vfox-main' }
-    $Tools += @('mise', 'proto')
+trap {
+    # Surface the failure as a GitHub Actions annotation, because job logs need
+    # sign-in to read.
+    $msg = "$($_.Exception.Message) (bench.ps1 line $($_.InvocationInfo.ScriptLineNumber))"
+    if ($env:GITHUB_ACTIONS) { Write-Output "::error title=bench.ps1::$($msg -replace "`r?`n", ' ')" }
+    Write-Output "bench.ps1 failed: $msg"
+    if ($Http -and -not $Http.HasExited) { Stop-Process -Id $Http.Id -Force }
+    exit 1
+}
+$Tools = @('vfox-pr')
+if ($VfoxMain) { $Tools += 'vfox-main' }
+$Tools += @('mise', 'proto')
 
-    function Get-ToolHome([string]$Tool) { Join-Path $Work "home-$Tool" }
-    function Get-Project([string]$Tool) { Join-Path $Work "project-$Tool" }
-    function Get-VfoxBin([string]$Tool) { if ($Tool -eq 'vfox-main') { $VfoxMain } else { $VfoxPr } }
+function Get-ToolHome([string]$Tool) { Join-Path $Work "home-$Tool" }
+function Get-Project([string]$Tool) { Join-Path $Work "project-$Tool" }
+function Get-VfoxBin([string]$Tool) { if ($Tool -eq 'vfox-main') { $VfoxMain } else { $VfoxPr } }
 
-    # Runs a command with a clean environment that holds only one tool's home.
-    function Invoke-Clean([string]$Tool, [string[]]$Command, [string]$Dir = '') {
-        $home_ = Get-ToolHome $Tool
-        if (-not $Dir) {
-            $Dir = Get-Project $Tool
-            if (-not (Test-Path -LiteralPath $Dir)) { $Dir = $Work }
-        }
-        $sysRoot = $env:SystemRoot
-        $cleanPath = "$sysRoot\System32;$sysRoot;$sysRoot\System32\WindowsPowerShell\v1.0"
-        $psi = [System.Diagnostics.ProcessStartInfo]::new()
-        $psi.FileName = $Command[0]
-        for ($i = 1; $i -lt $Command.Length; $i++) { $psi.ArgumentList.Add($Command[$i]) }
-        # Read stderr while stdout is read, so neither pipe fills up and blocks.
-        $psi.WorkingDirectory = $Dir
-        $psi.UseShellExecute = $false
-        $psi.RedirectStandardOutput = $true
-        $psi.RedirectStandardError = $true
-        $psi.Environment.Clear()
-        $vars = @{
-            SystemRoot = $sysRoot; PATH = $cleanPath; HOME = $home_; USERPROFILE = $home_
-            SystemDrive = $env:SystemDrive; ComSpec = $env:ComSpec; PATHEXT = $env:PATHEXT
-            TEMP = $env:TEMP; TMP = $env:TMP
-            VFOX_HOME = $home_; PROTO_HOME = $home_
-            MISE_DATA_DIR = $home_; MISE_CONFIG_DIR = (Join-Path $home_ 'config'); MISE_CACHE_DIR = (Join-Path $home_ 'cache'); MISE_STATE_DIR = (Join-Path $home_ 'state')
-            BENCH_STUB_BIN = $StubBin
-        }
-        foreach ($k in $vars.Keys) { if ($null -ne $vars[$k]) { $psi.Environment[$k] = $vars[$k] } }
-        $p = [System.Diagnostics.Process]::Start($psi)
-        $stderrTask = $p.StandardError.ReadToEndAsync()
-        $stdout = $p.StandardOutput.ReadToEnd()
-        $stderr = $stderrTask.GetAwaiter().GetResult()
-        $p.WaitForExit()
-        return [pscustomobject]@{ ExitCode = $p.ExitCode; Out = $stdout; Err = $stderr }
+# Runs a command with a clean environment that holds only one tool's home.
+function Invoke-Clean([string]$Tool, [string[]]$Command, [string]$Dir = '') {
+    $home_ = Get-ToolHome $Tool
+    if (-not $Dir) {
+        $Dir = Get-Project $Tool
+        if (-not (Test-Path -LiteralPath $Dir)) { $Dir = $Work }
     }
-
-    function Clear-BenchDir([string]$Path) {
-        if (Test-Path -LiteralPath $Path) { Remove-Item -LiteralPath $Path -Recurse -Force }
-        New-Item -ItemType Directory -Force -Path $Path | Out-Null
+    $sysRoot = $env:SystemRoot
+    $cleanPath = "$sysRoot\System32;$sysRoot;$sysRoot\System32\WindowsPowerShell\v1.0"
+    $psi = [System.Diagnostics.ProcessStartInfo]::new()
+    $psi.FileName = $Command[0]
+    for ($i = 1; $i -lt $Command.Length; $i++) { $psi.ArgumentList.Add($Command[$i]) }
+    # Read stderr while stdout is read, so neither pipe fills up and blocks.
+    $psi.WorkingDirectory = $Dir
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.Environment.Clear()
+    $vars = @{
+        SystemRoot = $sysRoot; PATH = $cleanPath; HOME = $home_; USERPROFILE = $home_
+        SystemDrive = $env:SystemDrive; ComSpec = $env:ComSpec; PATHEXT = $env:PATHEXT
+        TEMP = $env:TEMP; TMP = $env:TMP
+        VFOX_HOME = $home_; PROTO_HOME = $home_
+        MISE_DATA_DIR = $home_; MISE_CONFIG_DIR = (Join-Path $home_ 'config'); MISE_CACHE_DIR = (Join-Path $home_ 'cache'); MISE_STATE_DIR = (Join-Path $home_ 'state')
+        BENCH_STUB_BIN = $StubBin
     }
+    foreach ($k in $vars.Keys) { if ($null -ne $vars[$k]) { $psi.Environment[$k] = $vars[$k] } }
+    $p = [System.Diagnostics.Process]::Start($psi)
+    $stderrTask = $p.StandardError.ReadToEndAsync()
+    $stdout = $p.StandardOutput.ReadToEnd()
+    $stderr = $stderrTask.GetAwaiter().GetResult()
+    $p.WaitForExit()
+    return [pscustomobject]@{ ExitCode = $p.ExitCode; Out = $stdout; Err = $stderr }
+}
 
-    function Initialize-Vfox([string]$Tool) {
-        $home_ = Get-ToolHome $Tool
-        Clear-BenchDir $home_
-        $zip = Join-Path $Work "$Tool-stub-plugin.zip"
-        if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
-        Compress-Archive -Path (Join-Path $BenchDir 'plugins/vfox-stub/*') -DestinationPath $zip
-        $vfox = Get-VfoxBin $Tool
-        $r = Invoke-Clean $Tool @($vfox, 'add', 'stub', '--source', $zip) $Work
-        if ($r.ExitCode -ne 0) { throw "vfox add failed: $($r.Err)" }
-        foreach ($v in '1.0.0', '1.1.0') {
-            $r = Invoke-Clean $Tool @($vfox, 'link', "stub@$v", (Join-Path $StubRoot $v)) $Work
-            if ($r.ExitCode -ne 0) { throw "vfox link failed: $($r.Err) $($r.Out)" }
-        }
-        $project = Get-Project $Tool
-        Clear-BenchDir $project
-        $r = Invoke-Clean $Tool @($Pwsh, '-NoLogo', '-NoProfile', '-Command', "& { Invoke-Expression (& '$vfox' activate pwsh | Out-String); & '$vfox' use -p stub@1.0.0 }")
-        if ($r.ExitCode -ne 0) { throw "vfox use failed: $($r.Err) $($r.Out)" }
+function Clear-BenchDir([string]$Path) {
+    if (Test-Path -LiteralPath $Path) { Remove-Item -LiteralPath $Path -Recurse -Force }
+    New-Item -ItemType Directory -Force -Path $Path | Out-Null
+}
+
+function Initialize-Vfox([string]$Tool) {
+    $home_ = Get-ToolHome $Tool
+    Clear-BenchDir $home_
+    $zip = Join-Path $Work "$Tool-stub-plugin.zip"
+    if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
+    Compress-Archive -Path (Join-Path $BenchDir 'plugins/vfox-stub/*') -DestinationPath $zip
+    $vfox = Get-VfoxBin $Tool
+    $r = Invoke-Clean $Tool @($vfox, 'add', 'stub', '--source', $zip) $Work
+    if ($r.ExitCode -ne 0) { throw "vfox add failed: $($r.Err)" }
+    foreach ($v in '1.0.0', '1.1.0') {
+        $r = Invoke-Clean $Tool @($vfox, 'link', "stub@$v", (Join-Path $StubRoot $v)) $Work
+        if ($r.ExitCode -ne 0) { throw "vfox link failed: $($r.Err) $($r.Out)" }
     }
+    $project = Get-Project $Tool
+    Clear-BenchDir $project
+    $r = Invoke-Clean $Tool @($Pwsh, '-NoLogo', '-NoProfile', '-Command', "& { Invoke-Expression (& '$vfox' activate pwsh | Out-String); & '$vfox' use -p stub@1.0.0 }")
+    if ($r.ExitCode -ne 0) { throw "vfox use failed: $($r.Err) $($r.Out)" }
+}
 
-    # mise runs asdf plugin scripts with bash, which a Windows machine may not
-    # have, so mise installs the stub through its http backend from the local
-    # HTTP server instead.
-    function Initialize-Mise {
-        Clear-BenchDir (Get-ToolHome 'mise')
-        $project = Get-Project 'mise'
-        Clear-BenchDir $project
-        @"
+# mise runs asdf plugin scripts with bash, which a Windows machine may not
+# have, so mise installs the stub through its http backend from the local
+# HTTP server instead.
+function Initialize-Mise {
+    Clear-BenchDir (Get-ToolHome 'mise')
+    $project = Get-Project 'mise'
+    Clear-BenchDir $project
+    @"
 [tools]
 "http:stub" = { version = "1.0.0", url = "http://127.0.0.1:$Port/stub-{{ version }}.tar.gz", bin_path = "bin" }
 "@ | Set-Content -LiteralPath (Join-Path $project 'mise.toml')
-        foreach ($v in '1.0.0', '1.1.0') {
-            $r = Invoke-Clean 'mise' @($Mise, 'install', "http:stub@$v")
-            if ($r.ExitCode -ne 0) { throw "mise install failed: $($r.Err)" }
-        }
-        $r = Invoke-Clean 'mise' @($Mise, 'use', 'http:stub@1.0.0')
-        if ($r.ExitCode -ne 0) { throw "mise use failed: $($r.Err)" }
+    foreach ($v in '1.0.0', '1.1.0') {
+        $r = Invoke-Clean 'mise' @($Mise, 'install', "http:stub@$v")
+        if ($r.ExitCode -ne 0) { throw "mise install failed: $($r.Err)" }
     }
+    $r = Invoke-Clean 'mise' @($Mise, 'use', 'http:stub@1.0.0')
+    if ($r.ExitCode -ne 0) { throw "mise use failed: $($r.Err)" }
+}
 
-    function Initialize-Proto {
-        Clear-BenchDir (Get-ToolHome 'proto')
-        $plugin = Join-Path $Work 'proto-stub.toml'
-        (Get-Content -LiteralPath (Join-Path $BenchDir 'plugins/proto-stub/stub.toml') -Raw).Replace('@BENCH_STUB_URL@', "http://127.0.0.1:$Port") | Set-Content -LiteralPath $plugin -NoNewline
-        $project = Get-Project 'proto'
-        Clear-BenchDir $project
-        $pluginUrl = 'file:///' + ($plugin -replace '\\', '/')
-        @"
+function Initialize-Proto {
+    Clear-BenchDir (Get-ToolHome 'proto')
+    $plugin = Join-Path $Work 'proto-stub.toml'
+    (Get-Content -LiteralPath (Join-Path $BenchDir 'plugins/proto-stub/stub.toml') -Raw).Replace('@BENCH_STUB_URL@', "http://127.0.0.1:$Port") | Set-Content -LiteralPath $plugin -NoNewline
+    $project = Get-Project 'proto'
+    Clear-BenchDir $project
+    $pluginUrl = 'file:///' + ($plugin -replace '\\', '/')
+    @"
 stub = "1.0.0"
 
 [plugins.tools]
 stub = "$pluginUrl"
 "@ | Set-Content -LiteralPath (Join-Path $project '.prototools')
-        $null = Invoke-Clean 'proto' @($Proto, 'trust', '.')
-        foreach ($v in '1.0.0', '1.1.0') {
-            $r = Invoke-Clean 'proto' @($Proto, 'install', 'stub', $v)
-            if ($r.ExitCode -ne 0) { throw "proto install failed: $($r.Err)" }
-        }
+    $null = Invoke-Clean 'proto' @($Proto, 'trust', '.')
+    foreach ($v in '1.0.0', '1.1.0') {
+        $r = Invoke-Clean 'proto' @($Proto, 'install', 'stub', $v)
+        if ($r.ExitCode -ne 0) { throw "proto install failed: $($r.Err)" }
     }
+}
 
-    # One PowerShell script per case and tool, run by hyperfine through pwsh -File.
-    function Write-CaseScript([string]$Tool) {
-        $dir = Join-Path $Work "cases/$Tool"
-        New-Item -ItemType Directory -Force -Path $dir | Out-Null
-        $home_ = Get-ToolHome $Tool
-        $project = Get-Project $Tool
-        $binDir = Join-Path $Work "bin-$Tool"
-        $sysRoot = $env:SystemRoot
-        $prelude = @"
+# One PowerShell script per case and tool, run by hyperfine through pwsh -File.
+function Write-CaseScript([string]$Tool) {
+    $dir = Join-Path $Work "cases/$Tool"
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    $home_ = Get-ToolHome $Tool
+    $project = Get-Project $Tool
+    $binDir = Join-Path $Work "bin-$Tool"
+    $sysRoot = $env:SystemRoot
+    $prelude = @"
 `$ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath '$project'
 `$env:USERPROFILE = '$home_'; `$env:HOME = '$home_'
@@ -257,116 +265,114 @@ Set-Location -LiteralPath '$project'
 `$env:MISE_DATA_DIR = '$home_'; `$env:MISE_CONFIG_DIR = '$home_\config'; `$env:MISE_CACHE_DIR = '$home_\cache'; `$env:MISE_STATE_DIR = '$home_\state'
 function Assert-Stub([string]`$out) { if (`$out.Trim() -ne 'stub 1.0.0') { [Console]::Error.WriteLine("unexpected stub output: `$out"); exit 1 } }
 "@
-        $rcFile = Join-Path $Work "profile-$Tool.ps1"
-        $scripts = @{}
-        switch -Regex ($Tool) {
-            '^vfox-' {
-                $vfox = Get-VfoxBin $Tool
-                (Invoke-Clean $Tool @($vfox, 'activate', 'pwsh')).Out | Set-Content -LiteralPath $rcFile
-                $scripts['hook'] = "& '$vfox' env -s pwsh | Out-Null"
-                $scripts['runtime'] = "Invoke-Expression (& '$vfox' activate pwsh | Out-String)`nAssert-Stub (& stub | Out-String)"
-                $scripts['exec'] = "Assert-Stub (& '$vfox' exec stub -- stub | Out-String)"
-                $scripts['current'] = "& '$vfox' current stub | Out-Null"
-                # `vfox use` needs the shell hook, so load the activation first.
-                $scripts['switch'] = ". '$rcFile'`n& '$vfox' use -p stub@1.1.0 | Out-Null"
-                $scripts['switch-prepare'] = ". '$rcFile'`n& '$vfox' use -p stub@1.0.0 | Out-Null"
-            }
-            '^mise$' {
-                (Invoke-Clean 'mise' @($Mise, 'activate', 'pwsh')).Out | Set-Content -LiteralPath $rcFile
-                $scripts['hook'] = "& '$Mise' hook-env -s pwsh | Out-Null"
-                $scripts['runtime'] = "Invoke-Expression (& '$Mise' activate pwsh | Out-String)`nAssert-Stub (& stub | Out-String)"
-                $scripts['exec'] = "Assert-Stub (& '$Mise' exec -- stub | Out-String)"
-                $scripts['current'] = "& '$Mise' current http:stub | Out-Null"
-                $scripts['switch'] = "& '$Mise' use http:stub@1.1.0 *> `$null"
-                $scripts['switch-prepare'] = "& '$Mise' use http:stub@1.0.0 *> `$null"
-            }
-            '^proto$' {
-                $act = (Invoke-Clean 'proto' @($Proto, 'activate', 'powershell')).Out
-                ($act -split "`n" | Where-Object { $_ -notmatch '^\{"type"' }) -join "`n" | Set-Content -LiteralPath $rcFile
-                $scripts['hook'] = "& '$Proto' activate powershell --export *> `$null"
-                $scripts['runtime'] = "`$env:PATH = '$home_\shims;' + `$env:PATH`nAssert-Stub (& stub | Out-String)"
-                $scripts['exec'] = "Assert-Stub (& '$Proto' run stub -- stub 2>`$null | Out-String)"
-                $scripts['current'] = "& '$Proto' status *> `$null"
-                $scripts['switch'] = "& '$Proto' pin stub 1.1.0 *> `$null"
-                $scripts['switch-prepare'] = "& '$Proto' pin stub 1.0.0 *> `$null"
-            }
+    $rcFile = Join-Path $Work "profile-$Tool.ps1"
+    $scripts = @{}
+    switch -Regex ($Tool) {
+        '^vfox-' {
+            $vfox = Get-VfoxBin $Tool
+            (Invoke-Clean $Tool @($vfox, 'activate', 'pwsh')).Out | Set-Content -LiteralPath $rcFile
+            $scripts['hook'] = "& '$vfox' env -s pwsh | Out-Null"
+            $scripts['runtime'] = "Invoke-Expression (& '$vfox' activate pwsh | Out-String)`nAssert-Stub (& stub | Out-String)"
+            $scripts['exec'] = "Assert-Stub (& '$vfox' exec stub -- stub | Out-String)"
+            $scripts['current'] = "& '$vfox' current stub | Out-Null"
+            # `vfox use` needs the shell hook, so load the activation first.
+            $scripts['switch'] = ". '$rcFile'`n& '$vfox' use -p stub@1.1.0 | Out-Null"
+            $scripts['switch-prepare'] = ". '$rcFile'`n& '$vfox' use -p stub@1.0.0 | Out-Null"
         }
-        # Starting PowerShell with a profile that activates the tool.
-        $scripts['shell'] = "& '$Pwsh' -NoLogo -Command `". '$rcFile'`" *> `$null"
-        foreach ($name in $scripts.Keys) {
-            Set-Content -LiteralPath (Join-Path $dir "$name.ps1") -Value ($prelude + "`n" + $scripts[$name] + "`n")
+        '^mise$' {
+            (Invoke-Clean 'mise' @($Mise, 'activate', 'pwsh')).Out | Set-Content -LiteralPath $rcFile
+            $scripts['hook'] = "& '$Mise' hook-env -s pwsh | Out-Null"
+            $scripts['runtime'] = "Invoke-Expression (& '$Mise' activate pwsh | Out-String)`nAssert-Stub (& stub | Out-String)"
+            $scripts['exec'] = "Assert-Stub (& '$Mise' exec -- stub | Out-String)"
+            $scripts['current'] = "& '$Mise' current http:stub | Out-Null"
+            $scripts['switch'] = "& '$Mise' use http:stub@1.1.0 *> `$null"
+            $scripts['switch-prepare'] = "& '$Mise' use http:stub@1.0.0 *> `$null"
+        }
+        '^proto$' {
+            $act = (Invoke-Clean 'proto' @($Proto, 'activate', 'powershell')).Out
+            ($act -split "`n" | Where-Object { $_ -notmatch '^\{"type"' }) -join "`n" | Set-Content -LiteralPath $rcFile
+            $scripts['hook'] = "& '$Proto' activate powershell --export *> `$null"
+            $scripts['runtime'] = "`$env:PATH = '$home_\shims;' + `$env:PATH`nAssert-Stub (& stub | Out-String)"
+            $scripts['exec'] = "Assert-Stub (& '$Proto' run stub -- stub 2>`$null | Out-String)"
+            $scripts['current'] = "& '$Proto' status *> `$null"
+            $scripts['switch'] = "& '$Proto' pin stub 1.1.0 *> `$null"
+            $scripts['switch-prepare'] = "& '$Proto' pin stub 1.0.0 *> `$null"
         }
     }
+    # Starting PowerShell with a profile that activates the tool.
+    $scripts['shell'] = "& '$Pwsh' -NoLogo -Command `". '$rcFile'`" *> `$null"
+    foreach ($name in $scripts.Keys) {
+        Set-Content -LiteralPath (Join-Path $dir "$name.ps1") -Value ($prelude + "`n" + $scripts[$name] + "`n")
+    }
+}
 
+foreach ($tool in $Tools) {
+    switch -Regex ($tool) {
+        '^vfox-' { Initialize-Vfox $tool }
+        '^mise$' { Initialize-Mise }
+        '^proto$' { Initialize-Proto }
+    }
+    $binDir = Join-Path $Work "bin-$tool"
+    New-Item -ItemType Directory -Force -Path $binDir | Out-Null
+    switch -Regex ($tool) {
+        '^vfox-' { Copy-Item -LiteralPath (Get-VfoxBin $tool) -Destination (Join-Path $binDir 'vfox.exe') -Force }
+        '^mise$' { Copy-Item -LiteralPath $Mise -Destination (Join-Path $binDir 'mise.exe') -Force }
+        '^proto$' { Copy-Item -LiteralPath $Proto -Destination (Join-Path $binDir 'proto.exe') -Force }
+    }
+    Write-CaseScript $tool
+}
+
+$Cases = @('hook', 'runtime', 'exec', 'current', 'switch', 'shell')
+
+function Invoke-CaseScript([string]$Case, [string]$Tool) {
+    $script = Join-Path $Work "cases/$Tool/$Case.ps1"
+    if (-not (Test-Path -LiteralPath $script)) { return $true }
+    & $Pwsh -NoLogo -NoProfile -File $script *> $null
+    return ($LASTEXITCODE -eq 0)
+}
+
+foreach ($c in $Cases) {
     foreach ($tool in $Tools) {
-        switch -Regex ($tool) {
-            '^vfox-' { Initialize-Vfox $tool }
-            '^mise$' { Initialize-Mise }
-            '^proto$' { Initialize-Proto }
-        }
-        $binDir = Join-Path $Work "bin-$tool"
-        New-Item -ItemType Directory -Force -Path $binDir | Out-Null
-        switch -Regex ($tool) {
-            '^vfox-' { Copy-Item -LiteralPath (Get-VfoxBin $tool) -Destination (Join-Path $binDir 'vfox.exe') -Force }
-            '^mise$' { Copy-Item -LiteralPath $Mise -Destination (Join-Path $binDir 'mise.exe') -Force }
-            '^proto$' { Copy-Item -LiteralPath $Proto -Destination (Join-Path $binDir 'proto.exe') -Force }
-        }
-        Write-CaseScript $tool
-    }
-
-    $Cases = @('hook', 'runtime', 'exec', 'current', 'switch', 'shell')
-
-    function Invoke-CaseScript([string]$Case, [string]$Tool) {
-        $script = Join-Path $Work "cases/$Tool/$Case.ps1"
-        if (-not (Test-Path -LiteralPath $script)) { return $true }
-        & $Pwsh -NoLogo -NoProfile -File $script *> $null
-        return ($LASTEXITCODE -eq 0)
-    }
-
-    foreach ($c in $Cases) {
-        foreach ($tool in $Tools) {
-            if (-not (Invoke-CaseScript $c $tool)) {
-                & $Pwsh -NoLogo -NoProfile -File (Join-Path $Work "cases/$tool/$c.ps1")
-                throw "setup check failed: $c for $tool"
-            }
+        if (-not (Invoke-CaseScript $c $tool)) {
+            $detail = (& $Pwsh -NoLogo -NoProfile -File (Join-Path $Work "cases/$tool/$c.ps1") 2>&1 | Out-String).Trim()
+            throw "setup check failed: $c for $tool`: $detail"
         }
     }
-    # The switch check leaves every project on 1.1.0; put them back on 1.0.0.
-    foreach ($tool in $Tools) { $null = Invoke-CaseScript 'switch-prepare' $tool }
-
-    # Rotated rounds: in round r, the tool at index i runs at position (i + r) mod n.
-    $n = $Tools.Count
-    foreach ($c in $Cases) {
-        for ($r = 0; $r -lt $Rounds; $r++) {
-            for ($i = 0; $i -lt $n; $i++) {
-                $tool = $Tools[($i + $r) % $n]
-                $script = Join-Path $Work "cases/$tool/$c.ps1"
-                if (-not (Test-Path -LiteralPath $script)) { continue }
-                $hfArgs = @('--runs', '1', '--warmup', '0', '--style', 'none')
-                if ($c -eq 'switch') {
-                    $prep = Join-Path $Work "cases/$tool/switch-prepare.ps1"
-                    $hfArgs += @('--prepare', "`"$Pwsh`" -NoLogo -NoProfile -File `"$prep`"")
-                }
-                $hfArgs += @('--export-json', (Join-Path $Results "${c}__${tool}__r${r}.json"))
-                $hfArgs += "`"$Pwsh`" -NoLogo -NoProfile -File `"$script`""
-                & $Hyperfine @hfArgs *> $null
-                if ($LASTEXITCODE -ne 0) { throw "hyperfine failed for $c / $tool" }
-            }
-        }
-    }
-
-    $meta = @(
-        '--meta', "runner: Windows $arch",
-        '--meta', "vfox (PR): $((& $VfoxPr --version) | Select-Object -First 1)",
-        '--meta', "mise $($Pins['MISE_VERSION']), proto $($Pins['PROTO_VERSION'])",
-        '--meta', 'stub runtime 1.0.0 and 1.1.0, built from scripts/bench/stub',
-        '--meta', "rounds: $Rounds, one run per tool per round, tool order rotated each round"
-    )
-    if ($VfoxMain) { $meta += @('--meta', "vfox (main): $((& $VfoxMain --version) | Select-Object -First 1)") }
-    $table = & $Python.Source (Join-Path $BenchDir 'report.py') $Results --title "Benchmark on windows $arch" @meta
-    if ($Out) { $table | Set-Content -LiteralPath $Out } else { $table | Write-Output }
-    if ($env:GITHUB_STEP_SUMMARY) { $table | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY }
 }
-finally {
-    if ($Http -and -not $Http.HasExited) { Stop-Process -Id $Http.Id -Force }
+# The switch check leaves every project on 1.1.0; put them back on 1.0.0.
+foreach ($tool in $Tools) { $null = Invoke-CaseScript 'switch-prepare' $tool }
+
+# Rotated rounds: in round r, the tool at index i runs at position (i + r) mod n.
+$n = $Tools.Count
+foreach ($c in $Cases) {
+    for ($r = 0; $r -lt $Rounds; $r++) {
+        for ($i = 0; $i -lt $n; $i++) {
+            $tool = $Tools[($i + $r) % $n]
+            $script = Join-Path $Work "cases/$tool/$c.ps1"
+            if (-not (Test-Path -LiteralPath $script)) { continue }
+            $hfArgs = @('--runs', '1', '--warmup', '0', '--style', 'none')
+            if ($c -eq 'switch') {
+                $prep = Join-Path $Work "cases/$tool/switch-prepare.ps1"
+                $hfArgs += @('--prepare', "`"$Pwsh`" -NoLogo -NoProfile -File `"$prep`"")
+            }
+            $hfArgs += @('--export-json', (Join-Path $Results "${c}__${tool}__r${r}.json"))
+            $hfArgs += "`"$Pwsh`" -NoLogo -NoProfile -File `"$script`""
+            $hfOut = (& $Hyperfine @hfArgs 2>&1 | Out-String).Trim()
+            if ($LASTEXITCODE -ne 0) { throw "hyperfine failed for $c / $tool`: $hfOut" }
+        }
+    }
 }
+
+$meta = @(
+    '--meta', "runner: Windows $arch",
+    '--meta', "vfox (PR): $((& $VfoxPr --version) | Select-Object -First 1)",
+    '--meta', "mise $($Pins['MISE_VERSION']), proto $($Pins['PROTO_VERSION'])",
+    '--meta', 'stub runtime 1.0.0 and 1.1.0, built from scripts/bench/stub',
+    '--meta', "rounds: $Rounds, one run per tool per round, tool order rotated each round"
+)
+if ($VfoxMain) { $meta += @('--meta', "vfox (main): $((& $VfoxMain --version) | Select-Object -First 1)") }
+$table = & $Python.Source (Join-Path $BenchDir 'report.py') $Results --title "Benchmark on windows $arch" @meta
+if ($Out) { $table | Set-Content -LiteralPath $Out } else { $table | Write-Output }
+if ($env:GITHUB_STEP_SUMMARY) { $table | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY }
+
+if ($Http -and -not $Http.HasExited) { Stop-Process -Id $Http.Id -Force }
