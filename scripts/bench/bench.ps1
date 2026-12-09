@@ -234,7 +234,9 @@ function Initialize-Proto {
     (Get-Content -LiteralPath (Join-Path $BenchDir 'plugins/proto-stub/stub.toml') -Raw).Replace('@BENCH_STUB_URL@', "http://127.0.0.1:$Port") | Set-Content -LiteralPath $plugin -NoNewline
     $project = Get-Project 'proto'
     Clear-BenchDir $project
-    $pluginUrl = 'file:///' + ($plugin -replace '\\', '/')
+    # proto strips the "file://" prefix and keeps the rest, so on Windows the
+    # URL is file://C:/... ; file:///C:/... would load C:/C:/...
+    $pluginUrl = 'file://' + ($plugin -replace '\\', '/')
     @"
 stub = "1.0.0"
 
