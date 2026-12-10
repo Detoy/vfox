@@ -173,6 +173,8 @@ function Invoke-Clean([string]$Tool, [string[]]$Command, [string]$Dir = '') {
         SystemDrive = $env:SystemDrive; ComSpec = $env:ComSpec; PATHEXT = $env:PATHEXT
         TEMP = $env:TEMP; TMP = $env:TMP
         VFOX_HOME = $home_; PROTO_HOME = $home_
+        # An empty value disables the Extism wasmtime cache.
+        EXTISM_CACHE_CONFIG = ''
         MISE_DATA_DIR = $home_; MISE_CONFIG_DIR = (Join-Path $home_ 'config'); MISE_CACHE_DIR = (Join-Path $home_ 'cache'); MISE_STATE_DIR = (Join-Path $home_ 'state')
         BENCH_STUB_BIN = $StubBin
     }
