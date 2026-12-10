@@ -266,6 +266,7 @@ Set-Location -LiteralPath '$project'
 `$env:USERPROFILE = '$home_'; `$env:HOME = '$home_'
 `$env:PATH = '$binDir;$sysRoot\System32;$sysRoot'
 `$env:VFOX_HOME = '$home_'; `$env:PROTO_HOME = '$home_'
+`$env:EXTISM_CACHE_CONFIG = ''
 `$env:MISE_DATA_DIR = '$home_'; `$env:MISE_CONFIG_DIR = '$home_\config'; `$env:MISE_CACHE_DIR = '$home_\cache'; `$env:MISE_STATE_DIR = '$home_\state'
 function Assert-Stub([string]`$out) { if (`$out.Trim() -ne 'stub 1.0.0') { [Console]::Error.WriteLine("unexpected stub output: `$out"); exit 1 } }
 "@

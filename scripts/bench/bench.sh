@@ -29,6 +29,7 @@
 # --vfox-main adds a second vfox column, for comparing a pull request with main.
 
 set -euo pipefail
+trap 'rc=$?; echo "bench.sh failed rc=$rc: $BASH_COMMAND" >&2' ERR
 
 BENCH_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=scripts/bench/versions.env
