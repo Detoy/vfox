@@ -180,6 +180,7 @@ done
 
 # A local HTTP server serves the stub archives to proto, whose plugin downloads
 # over HTTP only.
+echo starting-http
 PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')
 python3 -m http.server "$PORT" --bind 127.0.0.1 --directory "$ARCHIVES" >"$WORK/http.log" 2>&1 &
 HTTP_PID=$!
