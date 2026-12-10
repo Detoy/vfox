@@ -29,7 +29,6 @@
 # --vfox-main adds a second vfox column, for comparing a pull request with main.
 
 set -euo pipefail
-trap 'rc=$?; echo "bench.sh failed rc=$rc: $BASH_COMMAND" >&2' ERR
 
 BENCH_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=scripts/bench/versions.env
@@ -158,10 +157,10 @@ download "asdf $ASDF_VERSION" \
   "https://github.com/asdf-vm/asdf/releases/download/$ASDF_VERSION/asdf-$ASDF_VERSION-$OS-$(echo "$ARCH" | sed 's/x64/amd64/').tar.gz" \
   "$(pin "ASDF_SHA256_$ASDF_KEY")" "$TOOLS_DIR/asdf"
 
-MISE=$(find "$TOOLS_DIR/mise" -type f -name mise -perm -u+x | head -n 1)
-PROTO=$(find "$TOOLS_DIR/proto" -type f -name proto -perm -u+x | head -n 1)
-HYPERFINE=$(find "$TOOLS_DIR/hyperfine" -type f -name hyperfine -perm -u+x | head -n 1)
-ASDF=$(find "$TOOLS_DIR/asdf" -type f -name asdf -perm -u+x | head -n 1)
+MISE=$(find "$TOOLS_DIR/mise" -type f -name mise -perm -u+x -print | sed -n '1p')
+PROTO=$(find "$TOOLS_DIR/proto" -type f -name proto -perm -u+x -print | sed -n '1p')
+HYPERFINE=$(find "$TOOLS_DIR/hyperfine" -type f -name hyperfine -perm -u+x -print | sed -n '1p')
+ASDF=$(find "$TOOLS_DIR/asdf" -type f -name asdf -perm -u+x -print | sed -n '1p')
 
 # The stub runtime, built for this machine in both versions.
 STUB_BIN=$WORK/stub-bin
