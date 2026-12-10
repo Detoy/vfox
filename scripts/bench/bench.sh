@@ -192,16 +192,24 @@ if ! PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0
   exit 1
 fi
 echo "picked-port=$PORT"
+echo "bash=$BASH_VERSION"
+echo before-http-server
 python3 -m http.server "$PORT" --bind 127.0.0.1 --directory "$ARCHIVES" >"$WORK/http.log" 2>&1 &
 HTTP_PID=$!
+echo "after-http-server pid=$HTTP_PID"
 trap 'kill "$HTTP_PID" 2>/dev/null || true' EXIT
+echo after-exit-trap
 
 # Each tool runs with its own home, a clean environment and a base PATH that
 # holds only the system directories and the tools under test.
 BASE_PATH="/usr/bin:/bin:/usr/sbin:/sbin"
+echo before-tools-array
 TOOLS=(vfox-pr)
+echo after-tools-init
 [ -n "$VFOX_MAIN" ] && TOOLS+=(vfox-main)
+echo after-tools-main
 TOOLS+=(asdf mise proto)
+echo after-tools-all
 
 tool_home() {
   echo "$WORK/home-$1"
