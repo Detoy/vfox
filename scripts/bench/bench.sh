@@ -161,12 +161,14 @@ MISE=$(find "$TOOLS_DIR/mise" -type f -name mise -perm -u+x -print | sed -n '1p'
 PROTO=$(find "$TOOLS_DIR/proto" -type f -name proto -perm -u+x -print | sed -n '1p')
 HYPERFINE=$(find "$TOOLS_DIR/hyperfine" -type f -name hyperfine -perm -u+x -print | sed -n '1p')
 ASDF=$(find "$TOOLS_DIR/asdf" -type f -name asdf -perm -u+x -print | sed -n '1p')
+echo "located tools: mise=$MISE proto=$PROTO hyperfine=$HYPERFINE asdf=$ASDF"
 
 # The stub runtime, built for this machine in both versions.
 STUB_BIN=$WORK/stub-bin
 ARCHIVES=$WORK/stub-archives
 mkdir -p "$STUB_BIN" "$ARCHIVES"
 for v in 1.0.0 1.1.0; do
+  echo "building stub $v"
   (cd "$BENCH_DIR/stub" && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$v" -o "$STUB_BIN/stub-$v" .)
   mkdir -p "$WORK/stub-root/$v/bin"
   cp "$STUB_BIN/stub-$v" "$WORK/stub-root/$v/bin/stub"

@@ -355,7 +355,7 @@ foreach ($c in $Cases) {
             $tool = $Tools[($i + $r) % $n]
             $script = Join-Path $Work "cases/$tool/$c.ps1"
             if (-not (Test-Path -LiteralPath $script)) { continue }
-            $hfArgs = @('--runs', '1', '--warmup', '0', '--style', 'none', '--show-output')
+            $hfArgs = @('--runs', '1', '--warmup', '0', '--show-output')
             if ($c -eq 'switch') {
                 $prep = Join-Path $Work "cases/$tool/switch-prepare.ps1"
                 $hfArgs += @('--prepare', "`"$Pwsh`" -NoLogo -NoProfile -File `"$prep`"")
