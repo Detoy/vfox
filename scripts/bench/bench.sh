@@ -29,6 +29,7 @@
 # --vfox-main adds a second vfox column, for comparing a pull request with main.
 
 set -euo pipefail
+trap 'rc=$?; echo "::error title=bench.sh::failed rc=$rc: $BASH_COMMAND" >&2; echo "bench.sh failed rc=$rc: $BASH_COMMAND" >&2' ERR
 
 BENCH_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=scripts/bench/versions.env
@@ -181,7 +182,16 @@ done
 # A local HTTP server serves the stub archives to proto, whose plugin downloads
 # over HTTP only.
 echo starting-http
-PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')
+echo "python3=$(command -v python3 || echo missing)"
+python3 --version || echo "python3 --version failed rc=$?"
+port_log=$WORK/port.err
+if ! PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()' 2>"$port_log"); then
+  echo "::error title=bench.sh::python3 could not pick a local port"
+  echo "python3 port selection failed" >&2
+  cat "$port_log" >&2 || true
+  exit 1
+fi
+echo "picked-port=$PORT"
 python3 -m http.server "$PORT" --bind 127.0.0.1 --directory "$ARCHIVES" >"$WORK/http.log" 2>&1 &
 HTTP_PID=$!
 trap 'kill "$HTTP_PID" 2>/dev/null || true' EXIT
