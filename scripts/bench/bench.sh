@@ -170,9 +170,12 @@ mkdir -p "$STUB_BIN" "$ARCHIVES"
 for v in 1.0.0 1.1.0; do
   echo "building stub $v"
   (cd "$BENCH_DIR/stub" && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$v" -o "$STUB_BIN/stub-$v" .)
+  echo "built stub $v"
   mkdir -p "$WORK/stub-root/$v/bin"
   cp "$STUB_BIN/stub-$v" "$WORK/stub-root/$v/bin/stub"
+  echo "copied stub $v"
   tar -czf "$ARCHIVES/stub-$v.tar.gz" -C "$WORK/stub-root/$v" .
+  echo "archived stub $v"
 done
 
 # A local HTTP server serves the stub archives to proto, whose plugin downloads

@@ -358,10 +358,10 @@ foreach ($c in $Cases) {
             $hfArgs = @('--runs', '1', '--warmup', '0', '--show-output')
             if ($c -eq 'switch') {
                 $prep = Join-Path $Work "cases/$tool/switch-prepare.ps1"
-                $hfArgs += @('--prepare', "`"$Pwsh`" -NoLogo -NoProfile -File `"$prep`"")
+                $hfArgs += @('--prepare', "pwsh -NoLogo -NoProfile -File `"$prep`"")
             }
             $hfArgs += @('--export-json', (Join-Path $Results "${c}__${tool}__r${r}.json"))
-            $hfArgs += "`"$Pwsh`" -NoLogo -NoProfile -File `"$script`""
+            $hfArgs += "pwsh -NoLogo -NoProfile -File `"$script`""
             $hfOut = (& $Hyperfine @hfArgs 2>&1 | Out-String).Trim()
             if ($LASTEXITCODE -ne 0) { throw "hyperfine failed for $c / $tool`: $hfOut" }
         }
